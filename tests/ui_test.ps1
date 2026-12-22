@@ -157,6 +157,11 @@ function MenuKeys($keys) {   # keys go to the open menu
 Get-Process music-visualizer -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-Item $appData -Recurse -Force -ErrorAction SilentlyContinue
 Remove-ItemProperty -Path $runKey -Name MusicVisualizer -ErrorAction SilentlyContinue
+# a new Windows account may have no Run key: start from that state whenever nothing would be lost
+$rk = Get-Item $runKey -ErrorAction SilentlyContinue
+if ($rk -and $rk.ValueCount -eq 0 -and $rk.SubKeyCount -eq 0) { Remove-Item $runKey; "NOTE  removed the empty Run key: the app must create it" }
+elseif ($rk) { "NOTE  the Run key exists with $($rk.ValueCount) other entries" }
+else { "NOTE  no Run key: the app must create it" }
 $work = Join-Path $env:TEMP ("mvui_" + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory -Force $work | Out-Null
 $exe1 = Join-Path $work 'music-visualizer.exe'

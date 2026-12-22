@@ -145,20 +145,15 @@ pub fn autostart_on() -> bool {
 
 pub fn set_autostart(on: bool) {
     unsafe {
-        let mut key = HKEY::default();
-        if RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, None, KEY_SET_VALUE, &mut key) != ERROR_SUCCESS {
-            return;
+        if !on {
+            let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME);
+        } else if let Ok(exe) = std::env::current_exe() {
+            let command: Vec<u16> = format!("\"{}\"\0", exe.display()).encode_utf16().collect();
+            let size = size_of_val(command.as_slice()) as u32;
+            // creates the Run key too: a new Windows account may not have one
+            let _ =
+                RegSetKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_NAME, REG_SZ.0, Some(command.as_ptr().cast()), size);
         }
-        if on {
-            if let Ok(exe) = std::env::current_exe() {
-                let command = format!("\"{}\"\0", exe.display());
-                let bytes: Vec<u8> = command.encode_utf16().flat_map(u16::to_le_bytes).collect();
-                let _ = RegSetValueExW(key, RUN_NAME, None, REG_SZ, Some(&bytes));
-            }
-        } else {
-            let _ = RegDeleteValueW(key, RUN_NAME);
-        }
-        let _ = RegCloseKey(key);
     }
 }
 
