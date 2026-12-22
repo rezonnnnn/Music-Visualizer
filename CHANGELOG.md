@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+Rewritten in Rust. It looks and behaves as before, and your settings carry over.
+
+- **Sleeps when covered**: locked on the desktop with another window hiding it completely, it stops drawing until it can be seen again.
+- **Reliable placement on the desktop**: with some programs running as administrator (Armoury Crate, for one), the locked widget got stuck as a small square in the top left corner. It now finds its place.
+- **Start with Windows works on new Windows accounts**: on an account with no start-up entries yet, ticking it did nothing.
+- **Shader compiled at build time**: the app no longer loads the Windows shader compiler when it starts.
+- **Simpler to build**: `build.cmd` needs only rustup.
+- The file grew from 115 KB to about 320 KB, because Rust's standard library is built in.
+
 ## 0.4.0
 
 A new look: smooth and minimal.

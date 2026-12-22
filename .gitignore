@@ -3,3 +3,4 @@ shots/
 settings.ini
 *.exe
 *.wasm
+target/

@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-env:
-  ZIG_VERSION: "0.17.1"
-  ZIG_SHA256: "b03f477a1943673e02aca0f570e8030dffd536ce1f45cbc4d3326ec31159562e"
-
 jobs:
   test:
     strategy:
@@ -24,27 +20,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Zig (checksum verified)
-        shell: pwsh
-        run: |
-          $zip = "$env:RUNNER_TEMP\zig.zip"
-          Invoke-WebRequest "https://ziglang.org/download/$env:ZIG_VERSION/zig-x86_64-windows-$env:ZIG_VERSION.zip" -OutFile $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
-          if ($hash -ne $env:ZIG_SHA256) { throw "Zig download has the wrong checksum: $hash" }
-          Expand-Archive $zip -DestinationPath "$env:RUNNER_TEMP\zig"
-          "$env:RUNNER_TEMP\zig\zig-x86_64-windows-$env:ZIG_VERSION" | Out-File -Append $env:GITHUB_PATH
-
       - name: Build
         shell: cmd
         run: |
           call build.cmd || exit /b 1
-          zig c++ -target x86_64-windows-gnu -O2 -fno-exceptions -fno-rtti tests/analysis_test.cpp -o build/analysis_test.exe || exit /b 1
+          call build.cmd --example analysis_test || exit /b 1
+
+      - name: Lint and unit tests
+        shell: cmd
+        run: |
+          rustup component add clippy rustfmt --toolchain stable-x86_64-pc-windows-gnu || exit /b 1
+          set PATH=%CD%\build\tools;%PATH%
+          cargo +stable-x86_64-pc-windows-gnu fmt --check || exit /b 1
+          cargo +stable-x86_64-pc-windows-gnu clippy --release --locked --all-targets -- -D warnings || exit /b 1
+          cargo +stable-x86_64-pc-windows-gnu test --release --locked || exit /b 1
 
       - name: Analysis tests (bar heights, motion, columns)
         shell: pwsh
         run: |
           python -m pip install --quiet numpy
-          python tests/run_tests.py build/analysis_test.exe
+          python tests/run_tests.py target/release/examples/analysis_test.exe
 
       - name: Privacy check (no networking code)
         shell: pwsh
