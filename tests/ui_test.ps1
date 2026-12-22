@@ -51,6 +51,7 @@ public class T {
   }
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int i);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("kernel32.dll")] public static extern bool QueryProcessCycleTime(IntPtr p, out ulong c);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
   public static IntPtr Find(uint pid, string cls) {
@@ -306,6 +307,11 @@ function CpuPercent($secs) {   # share of one core used by the app over a few se
     Start-Sleep -Seconds $secs
     $script:app.Refresh(); ($script:app.TotalProcessorTime.TotalSeconds - $c0) / $sw.Elapsed.TotalSeconds * 100
 }
+function MegaCycles($secs) {   # CPU cycles a second: exact, where CPU time only counts in steps of 16 ms
+    $a = [uint64]0; $b = [uint64]0
+    [T]::QueryProcessCycleTime($script:app.Handle, [ref]$a) | Out-Null; Start-Sleep -Seconds $secs
+    [T]::QueryProcessCycleTime($script:app.Handle, [ref]$b) | Out-Null; ($b - $a) / 1e6 / $secs
+}
 IniSet @{ locked = '1'; always_on_top = '1'; opacity = '100'; columns = '32'; fps = '60' }
 Start-Sleep -Seconds 3
 $still = CountMoving $wid
@@ -347,6 +353,20 @@ if ($AllowInput) {   # the widget living on the desktop, behind other windows, a
     IniSet @{ always_on_top = '1' }
     Start-Sleep -Seconds 2
 }
+# hidden behind another window there is nothing to see, so nothing should be drawn
+$drawing = MegaCycles 3
+IniSet @{ always_on_top = '0' }
+Add-Type -AssemblyName System.Windows.Forms
+$q = WinRect $wid
+$cover = New-Object System.Windows.Forms.Form -Property @{ FormBorderStyle = 'None'; StartPosition = 'Manual'; TopMost = $true; ShowInTaskbar = $false }
+$cover.SetBounds($q.L - 20, $q.T - 20, $q.R - $q.L + 40, $q.B - $q.T + 40)
+$cover.Show(); [System.Windows.Forms.Application]::DoEvents()
+Start-Sleep -Seconds 3
+$covered = MegaCycles 3
+Check 'covered by a window: stops drawing' ($covered -lt $drawing / 3) ("{0:N1} million cycles a second, {1:N1} when drawing" -f $covered, $drawing)
+$cover.Close(); $cover.Dispose()
+IniSet @{ always_on_top = '1' }
+Check 'uncovered: draws again' (WaitFor 'lit' 4 { (CountMoving $wid) -gt 150 }) "$(CountMoving $wid) moving pixels"
 [T]::PostMessage($wid, 0x8004, $zero, $zero) | Out-Null           # signal off
 Check 'fades out when the music stops' (WaitFor 'dark' 6 { (CountMoving $wid) -lt 30 }) "$(CountMoving $wid) moving pixels"
 IniSet @{ locked = '0'; always_on_top = '0' }

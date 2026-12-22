@@ -1,6 +1,6 @@
 # Music Visualizer
 
-**A 115 KB music visualizer that lives quietly on your Windows desktop.**
+**A 320 KB music visualizer that lives quietly on your Windows desktop.**
 
 One `.exe`. No installer, no runtime, no browser engine. It listens to whatever your speakers are playing (Spotify, YouTube, games) and draws it as a row of soft, round-ended bars that glide with the music. Put it anywhere on your desktop, size it, lock it, and it sits behind your windows like part of the wallpaper.
 
@@ -10,7 +10,7 @@ One `.exe`. No installer, no runtime, no browser engine. It listens to whatever 
 
 ## Get it
 
-There is no download for now: a signed release that passes Windows security checks is in the works. Until then, [build it yourself](#build-it) (one command, about a minute), put `music-visualizer.exe` in any folder and double-click it.
+There is no download for now: a signed release that passes Windows security checks is in the works. Until then, [build it yourself](#build-it) (one command), put `music-visualizer.exe` in any folder and double-click it.
 
 1. It appears unlocked, floating on top: a row of dots when nothing is playing. **Drag it** where you want it and **drag an edge** to resize.
 2. **Double-click it** to lock. It drops behind your windows, clicks pass straight through it, and it remembers its spot.
@@ -41,37 +41,38 @@ The app reads your speaker output to draw it. That is all it does with it.
 - There is no account, no telemetry and no update check.
 - **The program contains no networking code at all.** Every build runs [a check](tests/check_imports.py) that fails if a networking library is ever linked or named.
 
-## Why it's small
+## Why it's light
+
+It sleeps whenever there is nothing to hear or nobody to see it, and a frame costs very little when it does draw:
 
 | | Measured |
 |---|---|
-| Size on disk | **117,760 bytes** (one file) |
-| CPU while music plays, 60 fps | **about 0.24%** of the whole CPU |
-| CPU when nothing is playing | **0.00%** |
-| GPU (Intel integrated) | about 1.5% while playing, 0% when silent |
-| Memory | 35 MB private, almost all of it the graphics driver Windows loads |
-| Source | two C++ files, about 870 lines, no dependencies |
+| Size on disk | about 320 KB (one file) |
+| Audio analysis | 13 microseconds a frame, under 0.1% of one core at 60 fps |
+| Asleep | about 2.5 million CPU cycles a second, under 0.1% of one core |
+| Memory | 53 MB private with an Nvidia driver, almost all of it the graphics driver Windows loads |
 
-Measured in 15 to 20 second samples on a Core Ultra 5 235U laptop (14 threads, Intel integrated graphics, Windows 11, 1920x1200 at 60 Hz) with a 120 BPM test track. The silent figures were measured on version 0.3.0; the sleep behaviour is unchanged and is checked on every build.
+Measured on a Ryzen 5 9600X with a GeForce GTX 1660 SUPER, Windows 11. `tests/bench.ps1` compares builds on your own PC.
 
-How it stays that small:
+How it stays that light:
 
 - **One pixel shader draws everything.** Every bar, with its round ends, soft edges and fade, is computed per pixel on the GPU in a single draw call. There are no textures and no fonts.
 - **It only draws when the picture changes.** Bar heights are snapped to whole pixels, so a frame identical to the last one is skipped.
 - **Windows does the transparency.** The widget is handed to the desktop compositor (DirectComposition), so the CPU never touches a pixel.
 - **Audio comes straight from Windows.** It reads the speaker output directly (WASAPI loopback). No virtual audio cable, no "share your screen" prompt.
+- **It stops when you cannot see it.** Locked on the desktop and completely behind another window, it draws nothing.
 - **It sleeps when nothing is playing.** After 1.5 seconds of silence it fades out, stops drawing and checks for audio four times a second.
-- **Nothing is allocated after start-up.** Every buffer has a fixed size.
+- **The analysis and drawing buffers have a fixed size.** Nothing grows while it runs.
 
 ## How it is tested
 
 Every change is built from scratch and tested on Windows Server 2022 and 2025 before it can be released:
 
 - **18 analysis tests**: music fills the bars at loud and quiet volumes, at three sample rates and from a mono file; bars glide instead of jumping, even on hard drum hits; silence draws nothing and bars sink back when the sound stops; pure tones land in the right column.
-- **49 app tests** on a real desktop: first-run placement, dragging with the mouse, double-click to lock, click-through, the tray menu, the settings window, the colour picker, Start with Windows, live reload, waking for music and sleeping on silence, staying on the desktop through Win+D ("Show desktop"), recovering from a lost graphics device, returning from an off-screen position, portable mode, and a clean exit.
+- **The app tests** on a real desktop: first-run placement, dragging with the mouse, double-click to lock, click-through, the tray menu, the settings window, the colour picker, Start with Windows, live reload, waking for music and sleeping on silence or when covered, staying on the desktop through Win+D ("Show desktop"), recovering from a lost graphics device, returning from an off-screen position, portable mode, and a clean exit.
 - **The privacy check** above.
 
-The test machines have no sound card or GPU, so they use a built-in test signal and software graphics. Real audio and GPU numbers come from the laptop above.
+The test machines have no sound card or GPU, so they use a built-in test signal and software graphics. Real audio is checked by hand on a desktop PC.
 
 ## Remove it
 
@@ -83,21 +84,25 @@ Nothing else is left behind.
 
 ## Build it
 
-You need [Zig](https://ziglang.org/download/) (about 100 MB, unzip and go; tested with 0.17.1). No Visual Studio.
+You need [rustup](https://rustup.rs), the Rust installer. No Visual Studio or Windows SDK: if rustup offers to install them, you can decline.
 
 ```
 build.cmd
 ```
 
-The tests need Python with numpy: `python tests/run_tests.py build/analysis_test.exe` after building `tests/analysis_test.cpp`, and `tests/ui_test.ps1` for the app tests (it changes your Music Visualizer settings, so it is meant for a test machine). The workflow in `.github/workflows/build.yml` shows the exact commands.
+The result is `build/music-visualizer.exe`. Use `build.cmd` rather than plain `cargo build`: it also sets up the linker, and explains why in its comments.
+
+The code is in `src/`: `engine.rs` is the frame loop, `analysis.rs` turns sound into bar heights, `audio.rs` captures it, `gfx.rs` and `shader.hlsl` draw, and `app.rs`, `settings.rs` and `config.rs` are the widget window, the settings window and the settings file.
+
+The analysis tests need Python with numpy: run `build.cmd --example analysis_test`, then `python tests/run_tests.py target/release/examples/analysis_test.exe`. `tests/ui_test.ps1` runs the app tests; it changes your Music Visualizer settings, so it is meant for a test machine. The workflow in `.github/workflows/build.yml` shows the exact commands.
 
 ## Known limits
 
 - **Not code-signed yet**, so expect a SmartScreen prompt, and some corporate antivirus tools remove it.
-- **Tested hardware is narrow**: one Intel laptop plus GitHub's test machines. AMD and Nvidia graphics, and setups with more than one monitor, have not been tried.
+- **Tested hardware is narrow**: one Intel laptop, one Nvidia desktop and GitHub's test machines. Setups with more than one monitor have not been tried.
 - **Very quiet music draws smaller bars**: below about -50 dB the bars reach roughly half height, so that background noise is not blown up into a full picture.
 - **Switching audio devices** (plugging in headphones) is handled in the code but not covered by a test.
-- **Memory** is 35 MB because of the graphics driver; a lighter drawing path is on the list.
+- **Memory** is mostly the graphics driver; a lighter drawing path is on the list.
 
 Found a problem? [Open an issue](https://github.com/rezonnnnn/Music-Visualizer/issues).
 

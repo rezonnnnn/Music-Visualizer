@@ -1,8 +1,8 @@
 """Analysis tests: generate signals with known answers, run them through the analyzer, check what it reports.
 
 Usage: python tests/run_tests.py <command that runs the test program...>
-  native:  python tests/run_tests.py build/analysis_test.exe
-  wasm:    python tests/run_tests.py node tests/wasi_run.mjs build/analysis_test.wasm
+  build.cmd --example analysis_test
+  python tests/run_tests.py target/release/examples/analysis_test.exe
 Needs numpy.
 """
 import json
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-CMD = sys.argv[1:]
+CMD = [str(Path(sys.argv[1]).resolve()), *sys.argv[2:]]
 TMP = Path(tempfile.mkdtemp(prefix="mvtest_"))
 results = []
 
