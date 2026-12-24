@@ -3,7 +3,9 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Dwm::{DWM_TIMING_INFO, DwmGetCompositionTimingInfo};
+use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -25,7 +27,7 @@ struct Engine {
     out_of_sight: bool,
     /// Fades between 0 and 1.
     visibility: f32,
-    last_frame: Instant,
+    pace: Pace,
     next_housekeeping: Instant,
     check_layer_until: Instant,
     housekeeping_count: u32,
@@ -53,7 +55,7 @@ pub fn start() -> windows::core::Result<()> {
         window_shown: false,
         out_of_sight: false,
         visibility: 0.0,
-        last_frame: now,
+        pace: Pace::new(),
         next_housekeeping: now,
         check_layer_until: now,
         housekeeping_count: 0,
@@ -98,6 +100,14 @@ impl Engine {
             self.next_housekeeping = now + HOUSEKEEPING;
             self.housekeeping();
         }
+        // woken early, by the mouse for one: the next frame keeps its place
+        let changed = APP.window_dirty.get() || APP.layout_dirty.get();
+        if self.active
+            && !changed
+            && let Some(wait) = self.pace.early(ticks())
+        {
+            return Next::Frame(wait);
+        }
         if now < self.check_layer_until && APP.on_desktop() && !app::on_desktop_layer() {
             APP.window_dirty.set(true);
         }
@@ -121,7 +131,7 @@ impl Engine {
                 return Next::Sleep;
             }
             self.active = true;
-            self.last_frame = now;
+            self.pace.restart();
             if !self.window_shown {
                 self.window_shown = true;
                 let _ = unsafe { ShowWindow(APP.hwnd.get(), SW_SHOWNOACTIVATE) };
@@ -129,8 +139,7 @@ impl Engine {
             }
         }
 
-        let dt = (now - self.last_frame).as_secs_f32().min(0.1);
-        self.last_frame = now;
+        let dt = self.pace.frame(ticks(), config.fps);
         self.analyzer.frame(dt, self.audio.is_live());
         let fade = match (wanted, self.out_of_sight) {
             (true, _) => 0.1,
@@ -151,13 +160,13 @@ impl Engine {
             return Next::Sleep;
         }
         self.draw(self.visibility * config.opacity as f32 / 100.0);
-        let frame = Duration::from_secs_f64(1.0 / config.fps as f64 - 0.0015);
-        Next::Frame(frame.saturating_sub(now.elapsed()))
+        Next::Frame(self.pace.wait(ticks()))
     }
 
     /// Once a second: settings file, audio device, whether anyone can see the widget, window layer, graphics.
     fn housekeeping(&mut self) {
         self.housekeeping_count += 1;
+        self.pace.follow_display();
         if APP.ini_edited() {
             APP.load();
             APP.window_dirty.set(true);
@@ -218,8 +227,173 @@ impl Engine {
     }
 }
 
+/// Keeps frames in step with the display. A frame has to stay up for a whole number of screen refreshes; a plain
+/// 60 fps timer on a 144 Hz screen holds one for two refreshes and the next for three, which looks like stutter.
+struct Pace {
+    ticks_per_second: f64,
+    /// One screen refresh, in ticks.
+    refresh: f64,
+    /// Some moment the screen refreshed.
+    refreshed_at: f64,
+    /// Refreshes each frame stays up for, and the refreshes per wanted frame it was chosen for.
+    held: f64,
+    chosen_for: f64,
+    /// The moment the last frame stood for, and when the next one is due.
+    last: f64,
+    due: f64,
+    fresh: bool,
+}
+
+/// Analysing and drawing a frame takes about this long.
+const WORK: f64 = 0.001;
+
+fn ticks() -> f64 {
+    let mut t = 0;
+    let _ = unsafe { QueryPerformanceCounter(&mut t) };
+    t as f64
+}
+
+impl Pace {
+    fn new() -> Self {
+        let mut f = 0;
+        let _ = unsafe { QueryPerformanceFrequency(&mut f) };
+        let ticks_per_second = f.max(1) as f64;
+        let refresh = ticks_per_second / 60.0;
+        let mut pace = Self {
+            ticks_per_second,
+            refresh,
+            refreshed_at: 0.0,
+            held: 1.0,
+            chosen_for: 0.0,
+            last: 0.0,
+            due: 0.0,
+            fresh: true,
+        };
+        pace.follow_display();
+        pace
+    }
+
+    /// Asks the compositor when it refreshes. Its clock drifts from ours, so this is asked once a second.
+    fn follow_display(&mut self) {
+        let mut info = DWM_TIMING_INFO { cbSize: size_of::<DWM_TIMING_INFO>() as u32, ..Default::default() };
+        if unsafe { DwmGetCompositionTimingInfo(HWND::default(), &mut info) }.is_ok() {
+            let refresh = info.qpcRefreshPeriod as f64;
+            if (24.0..1000.0).contains(&(self.ticks_per_second / refresh)) {
+                (self.refresh, self.refreshed_at) = (refresh, info.qpcVBlank as f64);
+            }
+        }
+    }
+
+    fn restart(&mut self) {
+        self.fresh = true;
+    }
+
+    /// Time left if the next frame is not due yet.
+    fn early(&self, now: f64) -> Option<Duration> {
+        let left = (self.due - now) / self.ticks_per_second;
+        (!self.fresh && left > 0.0005).then(|| Duration::from_secs_f64(left))
+    }
+
+    /// Starts a frame, plans the next one, and returns the seconds of motion this frame stands for.
+    fn frame(&mut self, now: f64, fps: i32) -> f32 {
+        // Whole refreshes per frame, leaning towards the smoother choice. The measured refresh wavers a little, so
+        // only a real change of screen or setting counts; 60 fps on some screens would flip between two rates.
+        let refreshes = self.ticks_per_second / self.refresh / fps as f64;
+        if (refreshes / self.chosen_for - 1.0).abs() > 0.01 {
+            self.chosen_for = refreshes;
+            self.held = (refreshes - 0.1).round().max(1.0);
+        }
+        let step = self.held * self.refresh;
+        let slot = if self.fresh || self.early(now).is_some() {
+            // the first frame, or one drawn ahead of time for a changed setting: start counting from here
+            now
+        } else {
+            // on time, or late by whole frames, which are skipped
+            self.due + ((now - self.due) / step).floor().max(0.0) * step
+        };
+        let motion = if self.fresh { step } else { slot - self.last };
+        self.fresh = false;
+        self.last = slot;
+        // Aim to finish halfway between two refreshes, or 4 ms ahead on a slow screen, so that a frame running a
+        // little early or late still makes its refresh.
+        let lead = (self.refresh / 2.0).min(0.004 * self.ticks_per_second) + WORK * self.ticks_per_second;
+        let n = ((slot + step + lead - self.refreshed_at) / self.refresh).round();
+        self.due = self.refreshed_at + n * self.refresh - lead;
+        (motion / self.ticks_per_second).clamp(0.0, 0.1) as f32
+    }
+
+    fn wait(&self, now: f64) -> Duration {
+        Duration::from_secs_f64(((self.due - now) / self.ticks_per_second).max(0.0))
+    }
+}
+
 /// The shell's own answer to "is a fullscreen app, game or presentation in front?"
 fn fullscreen_in_front() -> bool {
     let state = unsafe { SHQueryUserNotificationState() };
     state.is_ok_and(|s| matches!(s, QUNS_BUSY | QUNS_RUNNING_D3D_FULL_SCREEN | QUNS_PRESENTATION_MODE))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SECOND: f64 = 1e7;
+
+    fn pace(hz: f64) -> Pace {
+        Pace {
+            ticks_per_second: SECOND,
+            refresh: SECOND / hz,
+            refreshed_at: 0.0,
+            held: 1.0,
+            chosen_for: 0.0,
+            last: 0.0,
+            due: 0.0,
+            fresh: true,
+        }
+    }
+
+    #[test]
+    fn frames_forced_by_a_dragged_slider_do_not_hold_up_the_next_one() {
+        for (hz, fps) in [(60.0, 60), (60.0, 15), (144.0, 60)] {
+            let mut p = pace(hz);
+            let (mut now, mut motion) = (SECOND, 0.0);
+            for _ in 0..1000 {
+                motion += p.frame(now, fps) as f64;
+                now += SECOND / 500.0;
+            }
+            assert!(p.wait(now).as_secs_f64() < 1.6 / fps as f64, "{hz} Hz, {fps} fps: waits {:?}", p.wait(now));
+            assert!((motion - 2.0).abs() < 0.1, "{hz} Hz, {fps} fps: 2 seconds moved the bars by {motion}");
+        }
+    }
+
+    #[test]
+    fn the_frame_rate_depends_only_on_the_screen_and_the_setting() {
+        let screens = [24.0, 30.0, 38.0, 50.0, 59.94, 75.0, 90.0, 100.0, 120.0, 143.8, 165.0, 240.0, 360.0];
+        for from in screens {
+            for hz in screens {
+                for fps in 15..=60 {
+                    let mut fresh = pace(hz);
+                    fresh.frame(SECOND, fps);
+                    // arrives from another screen and another setting, on a refresh rate that wavers
+                    let mut p = pace(from);
+                    p.frame(SECOND, 75 - fps);
+                    let (start, mut motion, mut held) = (p.due, 0.0, 0.0);
+                    let on_edge = ((hz / fps as f64 - 0.1).fract() - 0.5).abs() < 0.05;
+                    for i in 0..60 {
+                        p.refresh = SECOND / hz * if i % 2 == 0 { 1.002 } else { 0.998 };
+                        motion += p.frame(p.due, fps) as f64;
+                        // right between two rates either will do, as long as it stays
+                        held = if i < 2 { p.held } else { held };
+                        assert_eq!(p.held, held, "{from} to {hz} Hz, {fps} fps");
+                        assert!(i == 0 || on_edge || held == fresh.held, "{from} to {hz} Hz, {fps} fps");
+                    }
+                    let real = (p.last - start) / SECOND;
+                    assert!(real > 0.0 && motion >= real, "{from} to {hz} Hz, {fps} fps: {motion} s in {real} s");
+                }
+            }
+        }
+        let mut p = pace(30.0);
+        p.frame(SECOND, 60);
+        assert_eq!(p.held, 1.0, "a screen slower than the setting gets a frame every refresh");
+    }
 }

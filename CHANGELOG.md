@@ -2,8 +2,10 @@
 
 ## Unreleased
 
-The same bars, moving better.
+The same bars, moving better and costing less.
 
+- **Even motion on every screen**: each frame stays up for the same number of refreshes. Before, a 144 Hz screen held some frames for two and others for three, which looked like stutter.
+- **Less CPU while drawing, and steadier**: about 105 million cycles a second. 0.5.0 needed anywhere from 140 to several hundred, because it waited on the graphics driver before every frame.
 - **Hits read sooner**: from 1 kHz up, bars react about 4 ms sooner; the deepest bass takes a few milliseconds longer, the price of telling its notes apart.
 - **A kick no longer ducks the rest**: a steady note used to drop by a third of the height when a drum landed over it. With 32 columns it now drops less than half as far.
 - **Clearer bass**: low notes a few bars apart, such as 45 and 75 Hz, show as two peaks instead of one block.

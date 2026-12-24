@@ -56,7 +56,8 @@ impl Gfx {
             let (device, context) =
                 create_device(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create_device(D3D_DRIVER_TYPE_WARP))?;
             let dxgi: IDXGIDevice1 = device.cast()?;
-            dxgi.SetMaximumFrameLatency(1)?;
+            // not 1: every present would then wait for the last one to clear, at twice the CPU time of the whole app
+            dxgi.SetMaximumFrameLatency(2)?;
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
             let swap_chain = factory.CreateSwapChainForComposition(
                 &device,
@@ -66,7 +67,7 @@ impl Gfx {
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
                     SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                     BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                    BufferCount: 2,
+                    BufferCount: 3,
                     Scaling: DXGI_SCALING_STRETCH,
                     SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                     AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
@@ -158,7 +159,9 @@ impl Gfx {
             self.context.Unmap(&self.constants, 0);
             self.context.OMSetRenderTargets(Some(std::slice::from_ref(&self.target)), None);
             self.context.Draw(3, 0);
-            self.swap_chain.Present(1, DXGI_PRESENT(0)).ok()
+            // The engine keeps the pace, so no waiting here: a late frame is replaced by the next one instead of
+            // queueing behind it. The compositor never shows half a frame.
+            self.swap_chain.Present(0, DXGI_PRESENT(0)).ok()
         }
     }
 }
