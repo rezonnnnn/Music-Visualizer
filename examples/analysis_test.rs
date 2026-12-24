@@ -41,6 +41,10 @@ fn main() {
     let mut prev = [0.0f32; MAX_COLS];
     // biggest change of any column in one frame; tallest column seen
     let (mut max_step, mut top, mut fed) = (0.0f32, 0.0f32, 0usize);
+    // lowest point of each column over the last two seconds
+    let mut floor = [1.0f32; MAX_COLS];
+    // most columns at the very top at once, once the first two seconds have settled
+    let mut crowd = 0;
     let (mut spent, mut frames) = (std::time::Duration::ZERO, 0u32);
     for packet in mono.chunks(rate / 100) {
         an.feed(packet.iter().copied());
@@ -55,19 +59,28 @@ fn main() {
                 top = top.max(*level);
                 *prev = *level;
             }
+            if fed > 2 * rate {
+                crowd = crowd.max(an.levels.iter().filter(|v| **v > 0.95).count());
+            }
+            if mono.len() - fed < 2 * rate {
+                for (floor, level) in floor.iter_mut().zip(&an.levels) {
+                    *floor = floor.min(*level);
+                }
+            }
             next_frame += frame_every;
         }
     }
     let lv = &an.levels[..columns];
     let best = (0..columns).fold(0, |b, c| if lv[c] > lv[b] { c } else { b });
-    let list: Vec<String> = lv.iter().map(|v| format!("{v:.3}")).collect();
+    let list = |v: &[f32]| v.iter().map(|v| format!("{v:.3}")).collect::<Vec<_>>().join(",");
     println!(
-        "{{\"seconds\":{:.2},\"us_per_frame\":{:.1},\"peak_col\":{best},\"peak_hz\":{:.1},\"lv_max\":{:.3},\"lv_min\":{:.3},\"lv_top\":{top:.3},\"max_step\":{max_step:.3},\"lv\":[{}]}}",
+        "{{\"seconds\":{:.2},\"us_per_frame\":{:.1},\"peak_col\":{best},\"peak_hz\":{:.1},\"lv_max\":{:.3},\"lv_min\":{:.3},\"lv_top\":{top:.3},\"max_step\":{max_step:.3},\"crowd\":{crowd},\"lv\":[{}],\"floor\":[{}]}}",
         mono.len() as f64 / rate as f64,
         spent.as_secs_f64() * 1e6 / frames.max(1) as f64,
         an.center_hz[best],
         lv[best],
         lv.iter().copied().fold(1.0, f32::min),
-        list.join(",")
+        list(lv),
+        list(&floor[..columns])
     );
 }

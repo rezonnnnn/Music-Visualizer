@@ -73,7 +73,7 @@ check("loud and quiet music draw the same height", abs(tops["loud"] - tops["quie
 # the gain stops at -60 dB so that noise is not blown up: very quiet music is smaller, but still there
 r = analyze(write_wav("drums_120_vquiet", drums(120, seconds=12, level=0.002)))
 check("very quiet music (-54 dB) still shows", 0.3 < r["lv_top"] < 0.8, f"tallest bar reached {r['lv_top']}")
-for sr in (44100, 96000):
+for sr in (16000, 24000, 44100, 96000):   # 16 and 24 kHz: hands-free headsets
     r = analyze(write_wav(f"drums_120_{sr}", drums(120, seconds=12, sr=sr), sr=sr))
     check(f"music fills the bars at {sr} Hz", r["lv_top"] > 0.8, f"tallest bar reached {r['lv_top']}")
 r = analyze(write_wav("mono_120", drums(120, seconds=12), channels=1))
@@ -84,6 +84,26 @@ r = analyze(write_wav("glide_120", drums(120, seconds=12, pad=False)))
 check("bars glide on drum hits", 0.02 < r["max_step"] < 0.3, f"biggest move in one frame: {r['max_step']} of full height")
 r = analyze(write_wav("glide_174", drums(174, seconds=12, pattern="break")))
 check("bars glide on a fast broken beat", 0.02 < r["max_step"] < 0.3, f"biggest move in one frame: {r['max_step']} of full height")
+
+# ---- a kick moves its own bars and leaves the others alone (the automatic gain must not duck them)
+t = np.arange(48000 * 8) / 48000
+kick = np.where(t >= 4, np.sin(2 * np.pi * 60 * (t - 4)) * np.exp(-np.maximum(t - 4, 0) * 12), 0)
+steady = np.sin(2 * np.pi * 1000 * t) * 0.05
+calm = analyze(write_wav("steady", steady))
+col = calm["peak_col"]
+first = analyze(write_wav("steady_first_kick", (steady + 0.8 * kick)[: 48000 * 5]))
+dip = calm["floor"][col] - first["floor"][col]
+check("a kick does not pull the other bars down", dip < 0.15, f"a steady bar dipped {dip:.2f} of full height")
+
+# ---- music that suddenly gets louder must not send the whole row to the top
+r = analyze(write_wav("louder", drums(120, seconds=12, level=0.9) * np.where(np.arange(48000 * 12) < 48000 * 6, 0.1, 1)), 32)
+check("a jump in volume does not flatten the bars", r["crowd"] <= 4, f"at most {r['crowd']} of 32 bars at the top at once")
+
+# ---- two bass notes stand apart instead of moving as one block
+r = analyze(write_wav("two_bass", 0.4 * np.sin(2 * np.pi * 45 * t) + 0.4 * np.sin(2 * np.pi * 75 * t)), 32)
+a, b = (int(32 * math.log(hz / 30) / math.log(16000 / 30)) for hz in (45, 75))
+valley = min(r["lv"][a], r["lv"][b]) - min(r["lv"][a:b + 1])
+check("two bass notes stand apart", valley > 0.03, f"the gap between them is {valley:.2f} of full height deep")
 
 # ---- silence draws nothing
 sr = 48000

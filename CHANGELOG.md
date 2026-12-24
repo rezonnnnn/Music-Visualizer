@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+The same bars, moving better.
+
+- **Hits read sooner**: from 1 kHz up, bars react about 4 ms sooner; the deepest bass takes a few milliseconds longer, the price of telling its notes apart.
+- **A kick no longer ducks the rest**: a steady note used to drop by a third of the height when a drum landed over it. With 32 columns it now drops less than half as far.
+- **Clearer bass**: low notes a few bars apart, such as 45 and 75 Hz, show as two peaks instead of one block.
+
 ## 0.5.0
 
 Rewritten in Rust. It looks and behaves as before, and your settings carry over.

@@ -48,7 +48,7 @@ It sleeps whenever there is nothing to hear or nobody to see it, and a frame cos
 | | Measured |
 |---|---|
 | Size on disk | about 320 KB (one file) |
-| Audio analysis | 13 microseconds a frame, under 0.1% of one core at 60 fps |
+| Audio analysis | about 20 microseconds a frame, under 0.2% of one core |
 | Asleep | about 2.5 million CPU cycles a second, under 0.1% of one core |
 | Memory | 53 MB private with an Nvidia driver, almost all of it the graphics driver Windows loads |
 
@@ -68,7 +68,7 @@ How it stays that light:
 
 Every change is built from scratch and tested on Windows Server 2022 and 2025 before it can be released:
 
-- **18 analysis tests**: music fills the bars at loud and quiet volumes, at three sample rates and from a mono file; bars glide instead of jumping, even on hard drum hits; silence draws nothing and bars sink back when the sound stops; pure tones land in the right column.
+- **23 analysis tests**: music fills the bars at loud and quiet volumes, at five sample rates and from a mono file; bars glide instead of jumping, even on hard drum hits; a kick does not pull the other bars down, and a jump in volume does not flatten the row; two bass notes stand apart; silence draws nothing and bars sink back when the sound stops; pure tones land in the right column.
 - **The app tests** on a real desktop: first-run placement, dragging with the mouse, double-click to lock, click-through, the tray menu, the settings window, the colour picker, Start with Windows, live reload, waking for music and sleeping on silence or when covered, staying on the desktop through Win+D ("Show desktop"), recovering from a lost graphics device, returning from an off-screen position, portable mode, and a clean exit.
 - **The privacy check** above.
 
