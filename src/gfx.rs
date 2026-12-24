@@ -14,21 +14,22 @@ use crate::analysis::MAX_COLS;
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Default)]
 pub struct Constants {
-    pub levels: Levels,
+    pub bars: Bars,
     /// Red, green, blue, master opacity.
     pub accent: [f32; 4],
-    /// Width, height, top of the bars, height of the bars.
-    pub dims: [f32; 4],
-    /// Columns, dpi scale.
+    /// Left edge of the first column, column pitch, bar radius, foot of the bars.
     pub grid: [f32; 4],
+    /// Columns, how far the row has opened.
+    pub state: [f32; 4],
 }
 
+/// Height in pixels and brightness at the top, per column.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
-pub struct Levels(pub [f32; MAX_COLS]);
-impl Default for Levels {
+pub struct Bars(pub [[f32; 2]; MAX_COLS]);
+impl Default for Bars {
     fn default() -> Self {
-        Self([0.0; MAX_COLS])
+        Self([[0.0; 2]; MAX_COLS])
     }
 }
 
@@ -56,7 +57,8 @@ impl Gfx {
             let (device, context) =
                 create_device(D3D_DRIVER_TYPE_HARDWARE).or_else(|_| create_device(D3D_DRIVER_TYPE_WARP))?;
             let dxgi: IDXGIDevice1 = device.cast()?;
-            dxgi.SetMaximumFrameLatency(1)?;
+            // not 1: every present would then wait for the last one to clear, at twice the CPU time of the whole app
+            dxgi.SetMaximumFrameLatency(2)?;
             let factory: IDXGIFactory2 = dxgi.GetAdapter()?.GetParent()?;
             let swap_chain = factory.CreateSwapChainForComposition(
                 &device,
@@ -66,7 +68,7 @@ impl Gfx {
                     Format: DXGI_FORMAT_B8G8R8A8_UNORM,
                     SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                     BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-                    BufferCount: 2,
+                    BufferCount: 3,
                     Scaling: DXGI_SCALING_STRETCH,
                     SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
                     AlphaMode: DXGI_ALPHA_MODE_PREMULTIPLIED,
@@ -158,7 +160,9 @@ impl Gfx {
             self.context.Unmap(&self.constants, 0);
             self.context.OMSetRenderTargets(Some(std::slice::from_ref(&self.target)), None);
             self.context.Draw(3, 0);
-            self.swap_chain.Present(1, DXGI_PRESENT(0)).ok()
+            // The engine keeps the pace, so no waiting here: a late frame is replaced by the next one instead of
+            // queueing behind it. The compositor never shows half a frame.
+            self.swap_chain.Present(0, DXGI_PRESENT(0)).ok()
         }
     }
 }

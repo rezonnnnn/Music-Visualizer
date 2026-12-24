@@ -25,7 +25,7 @@ Windows 10 or 11, 64-bit.
 Everything applies as you move the controls:
 
 - **Colour**, with the standard Windows colour picker (a soft white by default)
-- **Opacity**, **columns** (8 to 96, 32 by default) and **frame rate** (15 to 60)
+- **Opacity**, **columns** (8 to 96, 32 by default) and **frame rate** (15 to 60; matched to your screen so that every frame stays up equally long, which turns 60 into 72 on a 144 Hz screen)
 - **Lock position** and **Always on top** (off by default: locked, it lives on the desktop behind your windows)
 - **Hide on fullscreen**: steps aside for fullscreen apps, games and presentations
 - **Start with Windows**
@@ -48,8 +48,9 @@ It sleeps whenever there is nothing to hear or nobody to see it, and a frame cos
 | | Measured |
 |---|---|
 | Size on disk | about 320 KB (one file) |
+| Drawing to music | about 105 million CPU cycles a second at 72 fps, around 3% of one core |
 | Audio analysis | about 20 microseconds a frame, under 0.2% of one core |
-| Asleep | about 2.5 million CPU cycles a second, under 0.1% of one core |
+| Asleep | about 3 million CPU cycles a second, under 0.1% of one core |
 | Memory | 53 MB private with an Nvidia driver, almost all of it the graphics driver Windows loads |
 
 Measured on a Ryzen 5 9600X with a GeForce GTX 1660 SUPER, Windows 11. `tests/bench.ps1` compares builds on your own PC.
@@ -57,11 +58,12 @@ Measured on a Ryzen 5 9600X with a GeForce GTX 1660 SUPER, Windows 11. `tests/be
 How it stays that light:
 
 - **One pixel shader draws everything.** Every bar, with its round ends, soft edges and fade, is computed per pixel on the GPU in a single draw call. There are no textures and no fonts.
-- **It only draws when the picture changes.** Bar heights are snapped to whole pixels, so a frame identical to the last one is skipped.
+- **It only draws when the picture changes.** Bar heights move in eighths of a pixel, so slow falls stay smooth, and a frame identical to the last one is skipped.
+- **It keeps step with your screen.** Every frame stays up for the same number of screen refreshes, and is handed over between two of them, so the app never waits on the graphics driver.
 - **Windows does the transparency.** The widget is handed to the desktop compositor (DirectComposition), so the CPU never touches a pixel.
 - **Audio comes straight from Windows.** It reads the speaker output directly (WASAPI loopback). No virtual audio cable, no "share your screen" prompt.
 - **It stops when you cannot see it.** Locked on the desktop and completely behind another window, it draws nothing.
-- **It sleeps when nothing is playing.** After 1.5 seconds of silence it fades out, stops drawing and checks for audio four times a second.
+- **It sleeps when nothing is playing.** After 1.5 seconds of silence the row closes towards its middle, and it stops drawing and checks for audio four times a second.
 - **The analysis and drawing buffers have a fixed size.** Nothing grows while it runs.
 
 ## How it is tested
