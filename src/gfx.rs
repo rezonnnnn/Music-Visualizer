@@ -14,21 +14,22 @@ use crate::analysis::MAX_COLS;
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Default)]
 pub struct Constants {
-    pub levels: Levels,
+    pub bars: Bars,
     /// Red, green, blue, master opacity.
     pub accent: [f32; 4],
-    /// Width, height, top of the bars, height of the bars.
-    pub dims: [f32; 4],
-    /// Columns, dpi scale.
+    /// Left edge of the first column, column pitch, bar radius, foot of the bars.
     pub grid: [f32; 4],
+    /// Columns, how far the row has opened.
+    pub state: [f32; 4],
 }
 
+/// Height in pixels and brightness at the top, per column.
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
-pub struct Levels(pub [f32; MAX_COLS]);
-impl Default for Levels {
+pub struct Bars(pub [[f32; 2]; MAX_COLS]);
+impl Default for Bars {
     fn default() -> Self {
-        Self([0.0; MAX_COLS])
+        Self([[0.0; 2]; MAX_COLS])
     }
 }
 

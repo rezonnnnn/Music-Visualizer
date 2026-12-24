@@ -58,12 +58,12 @@ Measured on a Ryzen 5 9600X with a GeForce GTX 1660 SUPER, Windows 11. `tests/be
 How it stays that light:
 
 - **One pixel shader draws everything.** Every bar, with its round ends, soft edges and fade, is computed per pixel on the GPU in a single draw call. There are no textures and no fonts.
-- **It only draws when the picture changes.** Bar heights are snapped to whole pixels, so a frame identical to the last one is skipped.
+- **It only draws when the picture changes.** Bar heights move in eighths of a pixel, so slow falls stay smooth, and a frame identical to the last one is skipped.
 - **It keeps step with your screen.** Every frame stays up for the same number of screen refreshes, and is handed over between two of them, so the app never waits on the graphics driver.
 - **Windows does the transparency.** The widget is handed to the desktop compositor (DirectComposition), so the CPU never touches a pixel.
 - **Audio comes straight from Windows.** It reads the speaker output directly (WASAPI loopback). No virtual audio cable, no "share your screen" prompt.
 - **It stops when you cannot see it.** Locked on the desktop and completely behind another window, it draws nothing.
-- **It sleeps when nothing is playing.** After 1.5 seconds of silence it fades out, stops drawing and checks for audio four times a second.
+- **It sleeps when nothing is playing.** After 1.5 seconds of silence the row closes towards its middle, and it stops drawing and checks for audio four times a second.
 - **The analysis and drawing buffers have a fixed size.** Nothing grows while it runs.
 
 ## How it is tested

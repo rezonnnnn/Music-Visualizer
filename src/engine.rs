@@ -25,7 +25,7 @@ struct Engine {
     window_shown: bool,
     /// Nobody can see the widget: something fullscreen is in front, or a window covers it.
     out_of_sight: bool,
-    /// Fades between 0 and 1.
+    /// How far the row has opened, 0 to 1.
     visibility: f32,
     pace: Pace,
     next_housekeeping: Instant,
@@ -141,25 +141,23 @@ impl Engine {
 
         let dt = self.pace.frame(ticks(), config.fps);
         self.analyzer.frame(dt, self.audio.is_live());
-        let fade = match (wanted, self.out_of_sight) {
-            (true, _) => 0.1,
-            (false, true) => 0.05,
-            (false, false) => 0.6,
+        let change = match (wanted, self.out_of_sight) {
+            (true, _) => dt / 0.45,
+            (false, true) => -dt / 0.15,
+            (false, false) => -dt / 0.9,
         };
-        let goal = if wanted { 1.0 } else { 0.0 };
-        self.visibility += (goal - self.visibility) * (dt / fade).min(1.0);
+        self.visibility = (self.visibility + change).clamp(0.0, 1.0);
         if APP.gfx_lost.get() {
             return Next::Frame(Duration::from_millis(250));
         }
-        if !wanted && self.visibility < 0.004 {
-            // faded out: draw one empty frame, then stop drawing
-            self.visibility = 0.0;
-            self.draw(0.0);
+        if !wanted && self.visibility == 0.0 {
+            // closed: draw one empty frame, then stop drawing
+            self.draw();
             self.active = false;
             self.analyzer.reset();
             return Next::Sleep;
         }
-        self.draw(self.visibility * config.opacity as f32 / 100.0);
+        self.draw();
         Next::Frame(self.pace.wait(ticks()))
     }
 
@@ -204,21 +202,36 @@ impl Engine {
         }
     }
 
-    fn draw(&mut self, alpha: f32) {
+    fn draw(&mut self) {
         let config = APP.config.get();
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
         let margin = (3.0 * self.dpi).floor();
-        let bars = (h - 2.0 * margin).max(4.0);
-        // Heights are snapped to whole pixels and opacity to 1/255, so an unchanged picture gives identical
-        // constants and the frame is skipped.
+        let tallest = (h - 2.0 * margin).max(4.0);
+        let cols = config.columns as f32;
+        // Whole-pixel columns and bars: every bar gets the same edges. Narrow columns would lose too much width
+        // to rounding, so they stay as they are.
+        let (pitch, bar) = (w / cols, (w / cols * 0.42).max(2.0 * self.dpi));
+        let (pitch, bar) = if pitch >= 12.0 { (pitch.floor(), bar.round()) } else { (pitch, bar) };
+        let mut left = ((w - pitch * cols) / 2.0).floor();
+        if pitch >= 12.0 && (pitch - bar) % 2.0 != 0.0 {
+            // the middle of a column falls between two pixels: move the whole row by half a one
+            left += 0.5;
+        }
+
+        // Heights go in eighths of a pixel, brightness and opacity in steps too small to see, so that an unchanged
+        // picture gives identical constants and the frame is skipped.
         let mut c = Constants::default();
-        for (out, level) in c.levels.0.iter_mut().zip(&self.analyzer.levels) {
-            *out = (level * bars).round() / bars;
+        let sound = self.analyzer.levels.iter().zip(&self.analyzer.hits);
+        for (out, (level, hit)) in c.bars.0.iter_mut().zip(sound).take(config.columns as usize) {
+            let height = (level * tallest * 8.0).round() / 8.0;
+            // light has no weight: a hit brightens its bar at once, and the bar rises into it
+            let top = 0.5 + 0.34 * level + 0.16 * hit;
+            *out = [height.max(bar), (top * 255.0).round() / 255.0];
         }
         let [r, g, b] = config.color.map(|v| v as f32 / 255.0);
-        c.accent = [r, g, b, (alpha.clamp(0.0, 1.0) * 255.0).round() / 255.0];
-        c.dims = [w, h, margin, bars];
-        c.grid = [config.columns as f32, self.dpi, 0.0, 0.0];
+        c.accent = [r, g, b, config.opacity as f32 / 100.0];
+        c.grid = [left, pitch, bar / 2.0, margin + tallest];
+        c.state = [cols, self.visibility, 0.0, 0.0];
         if let Some(gfx) = &mut self.gfx
             && gfx.draw(&c).is_err()
         {
